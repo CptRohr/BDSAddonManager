@@ -240,45 +240,52 @@ func _parse_version(value) -> Array[int]:
 
 
 func _order_and_split(all_list: Array, active_json_list: Array, inactive_list: Array):
-	# Build map of pack_id → ManifestInfo
-	var map := { }
+	# Index manifests by UUID so the active JSON order can be applied to the full list.
+	var map := {}
 	for item in all_list:
 		map[item.pack_id] = item
 
-	# Rebuild active list IN THE SAME ORDER AS JSON FILE
-	var ordered_active := []
-	for a in active_json_list:
-		if map.has(a.pack_id):
-			var full_info: ManifestInfo = map[a.pack_id]
-			full_info.active_subpack = a.active_subpack
-			full_info.is_active = true # Set active flag
-			ordered_active.append(full_info)
+	var ordered_active: Array = []
+	var active_ids := {}
+	for active_entry in active_json_list:
+		if not map.has(active_entry.pack_id) or active_ids.has(active_entry.pack_id):
+			continue
 
-		if DEBUG_JSON:
-			print("\n[ACTIVE SORTED]")
-			for act in ordered_active:
-				print("  ", act.pack_id, "  (", act.active_subpack, ")")
+		var full_info: ManifestInfo = map[active_entry.pack_id]
+		full_info.active_subpack = active_entry.active_subpack
+		full_info.is_active = true
+		ordered_active.append(full_info)
+		active_ids[active_entry.pack_id] = true
 
-	# Store the ordered result
+	# Keep inactive packs in their existing discovery order, after active packs.
+	var ordered_inactive: Array = []
+	for item in all_list:
+		if not active_ids.has(item.pack_id):
+			item.is_active = false
+			ordered_inactive.append(item)
+
+	# The UI renders all_list, so reorder that source list too; otherwise moves
+	# appear correct until the next reload and then revert to filesystem order.
+	all_list.clear()
+	for item in ordered_active:
+		all_list.append(item)
+	for item in ordered_inactive:
+		all_list.append(item)
+
+	inactive_list.clear()
+	for item in ordered_inactive:
+		inactive_list.append(item)
+
 	active_json_list.clear()
 	for item in ordered_active:
 		active_json_list.append(item)
 
-	# Build inactive list (in any natural order)
-	for item in all_list:
-		if not map[item.pack_id] in ordered_active:
-			# actually check by ID
-			var found := false
-			for act in ordered_active:
-				if act.pack_id == item.pack_id:
-					found = true
-					break
-			if not found:
-				inactive_list.append(item)
-
 	if DEBUG_JSON:
+		print("\n[ACTIVE SORTED]")
+		for item in ordered_active:
+			print("  ", item.pack_id, "  (", item.active_subpack, ")")
 		print("\n[INACTIVE]")
-		for item in inactive_list:
+		for item in ordered_inactive:
 			print("  ", item.pack_id)
 
 
